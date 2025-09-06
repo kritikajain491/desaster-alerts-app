@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Disaster Alerts App</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <style>
+    body { margin: 0; font-family: Arial, sans-serif; background: #f9f9f9; color: #222; display: flex; flex-direction: column; min-height: 100vh; }
+    header { background: #004080; color: white; padding: 1rem; text-align: center; }
+    .banner { padding: 1rem; text-align: center; font-weight: bold; }
+    .risk-low { background: #d4edda; color: #155724; }
+    .risk-medium { background: #fff3cd; color: #856404; }
+    .risk-high { background: #f8d7da; color: #721c24; }
+
+    .main { display: flex; flex-wrap: wrap; flex: 1; position: relative; }
+    #map { flex: 2; min-height: 60vh; width: 100%; }
+
+    /* Floating Buttons */
+    #shareLocationBtn, #sosBtn, #safeZoneBtn, #beepToggle {
+      position: absolute; z-index: 1000; cursor: pointer; box-shadow: 0 4px 6px rgba(0,0,0,0.3); transition: background 0.2s;
+    }
+    #shareLocationBtn { bottom: 20px; right: 20px; background: #004080; color: white; border: none; border-radius: 50%; width: 50px; height: 50px; font-size: 1.4rem; }
+    #shareLocationBtn:hover { background: #0066cc; }
+    #sosBtn { bottom: 20px; left: 20px; background: #dc3545; color: white; border: none; border-radius: 50%; width: 60px; height: 60px; font-size: 1.5rem; }
+    #sosBtn:hover { background: #b02a37; }
+    #safeZoneBtn { bottom: 100px; left: 20px; background: #28a745; color: white; border: none; border-radius: 50%; width: 60px; height: 60px; font-size: 1.5rem; }
+    #safeZoneBtn:hover { background: #218838; }
+    #beepToggle { bottom: 170px; left: 20px; background: #ffc107; color: black; border: none; border-radius: 8px; padding: 8px 12px; font-size: 0.9rem; }
+
+    .form-container { flex: 1; min-width: 280px; max-width: 400px; background: white; box-shadow: 0 2px 6px rgba(0,0,0,0.1); padding: 1rem; border-radius: 8px; margin: 1rem; }
+    .form-container h2 { margin-top: 0; font-size: 1.2rem; }
+    .form-container input, .form-container select, .form-container button { display: block; width: 100%; margin: 0.5rem 0; padding: 0.75rem; font-size: 1rem; border-radius: 6px; border: 1px solid #ccc; }
+    .form-container button { background: #004080; color: white; border: none; cursor: pointer; }
+    .form-container button:hover { background: #0066cc; }
+
+    .news-feed { background: white; margin: 1rem; padding: 1rem; border-radius: 8px; box-shadow: 0 2px 6px rgba(0,0,0,0.1); flex: 1 1 100%; max-height: 250px; overflow: hidden; }
+    .news-feed h2 { display: flex; justify-content: space-between; align-items: center; margin-top: 0; }
+    #toggleNews { background: #004080; color: white; border: none; padding: 0.3rem 0.6rem; border-radius: 4px; cursor: pointer; }
+    #toggleNews:hover { background: #0066cc; }
+    .news-feed ul { padding: 0; list-style: none; margin: 0; }
+    .news-feed li { padding: 0.5rem 0; border-bottom: 1px solid #eee; font-size: 0.95rem; }
+
+    @media (min-width: 769px) {
+      .news-feed ul { animation: scrollNews 30s linear infinite; }
+      @keyframes scrollNews { 0% { transform: translateY(0); } 100% { transform: translateY(-50%); } }
+    }
+
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin: 1rem; }
+    .card { background: white; padding: 1rem; border-radius: 8px; box-shadow: 0 2px 6px rgba(0,0,0,0.1); }
+    .card h3 { margin-top: 0; font-size: 1.1rem; }
+
+    #toast-container { position: fixed; z-index: 9999; display: flex; flex-direction: column; gap: 0.5rem; padding: 1rem; bottom: 0; right: 0; max-width: 300px; }
+    @media (max-width: 600px) { #toast-container { top: 0; bottom: auto; right: 0; left: 0; max-width: 100%; padding: 0.5rem; } }
+    .toast { background: #004080; color: white; padding: 0.75rem 1rem; border-radius: 6px; box-shadow: 0 2px 6px rgba(0,0,0,0.2); opacity: 0; transform: translateY(20px); animation: slideIn 0.3s forwards; font-size: 0.95rem; }
+    @keyframes slideIn { to { opacity: 1; transform: translateY(0); } }
+    @keyframes fadeOut { to { opacity: 0; transform: translateY(20px); } }
+
+    @media (max-width: 768px) { .main { flex-direction: column; } #map { min-height: 50vh; } .form-container { margin: 0.5rem; } .news-feed { max-height: 200px; } }
+    @media (max-width: 480px) { header h1 { font-size: 1.2rem; } .form-container h2 { font-size: 1rem; } .form-container input, .form-container select, .form-container button { font-size: 0.9rem; padding: 0.6rem; } .news-feed li { font-size: 0.85rem; } .card h3 { font-size: 1rem; } }
+  </style>
+</head>
+<body>
+  <header><h1>🌍 Disaster Alerts</h1></header>
+  <div id="banner" class="banner">Detecting live location...</div>
+
+  <div class="main">
+    <div id="map"></div>
+
+    <!-- Floating Buttons -->
+    <button id="shareLocationBtn" title="Share Live Location">📍</button>
+    <button id="sosBtn" title="Send SOS">🚨</button>
+    <button id="safeZoneBtn" title="Find Nearest Safe Zone">🏥</button>
+    <button id="beepToggle" title="Toggle SOS Beep">🔊 Beep: Off</button>
+
+    <!-- Beep Sound -->
+    <audio id="beepSound" src="https://actions.google.com/sounds/v1/alarms/beep_short.ogg" preload="auto"></audio>
+
+    <div class="form-container">
+      <h2>Submit Alert</h2>
+      <input type="text" id="alertTitle" placeholder="Alert title (e.g. Flood, Fire)">
+      <select id="alertSeverity">
+        <option value="Low">Low Severity</option>
+        <option value="Medium">Medium Severity</option>
+        <option value="High">High Severity</option>
+      </select>
+      <button onclick="submitAlert()">Add Alert</button>
+      <p>💡 Tip: Click on the map to choose a location for your alert. If you don’t, it will use the map center.</p>
+    </div>
+  </div>
+
+  <div class="news-feed">
+    <h2>📰 Disaster News <button id="toggleNews">⏸ Pause</button></h2>
+    <ul id="newsList">
+      <li>Breaking: Flood warnings issued in coastal areas.</li>
+      <li>Earthquake tremors felt in northern region.</li>
+      <li>Wildfire spreads rapidly due to high winds.</li>
+    </ul>
+  </div>
+
+  <div class="cards">
+    <div class="card"><h3>🚑 CPR Steps</h3><p>Check responsiveness, call for help, start chest compressions.</p></div>
+    <div class="card"><h3>🔥 Fire Safety</h3><p>Stay low, stop-drop-roll if clothes catch fire, exit safely.</p></div>
+    <div class="card"><h3>🌊 Flood Safety</h3><p>Avoid moving water, head to higher ground immediately.</p></div>
+  </div>
+
+  <div id="toast-container"></div>
+
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+  <script>
+    const map = L.map('map').setView([20, 78], 5);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
+
+    function showToast(message, type = "info") {
+      const container = document.getElementById("toast-container");
+      const toast = document.createElement("div");
+      toast.className = "toast"; toast.textContent = message;
+      if (type === "success") toast.style.background = "#28a745";
+      if (type === "warning") toast.style.background = "#ffc107";
+      if (type === "error") toast.style.background = "#dc3545";
+      container.appendChild(toast);
+      setTimeout(() => { toast.style.animation = "fadeOut 0.5s forwards"; setTimeout(() => toast.remove(), 500); }, 4000);
+    }
+
+    // Live Geolocation Tracking
+    let userMarker = null;
+    navigator.geolocation.watchPosition(
+      pos => {
+        const lat = pos.coords.latitude, lng = pos.coords.longitude;
+        const risks = ["Low", "Medium", "High"];
+        const risk = risks[Math.floor(Math.random() * risks.length)];
+        const banner = document.getElementById("banner");
+        banner.textContent = `📍 Live location: ${lat.toFixed(2)}, ${lng.toFixed(2)} | Risk: ${risk}`;
+        banner.className = `banner risk-${risk.toLowerCase()}`;
+        if (risk === "High") showToast("🚨 High Risk detected in your area!", "error");
+        else if (risk === "Medium") showToast("⚠️ Medium Risk near your location.", "warning");
+        else showToast("✅ Low Risk in your area.", "success");
+
+        const color = risk === "High" ? "red" : risk === "Medium" ? "orange" : "green";
+        if (userMarker) {
+          userMarker.setLatLng([lat, lng]).setIcon(L.icon({
+            iconUrl: `https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-${color}.png`,
+            shadowUrl: "https://unpkg.com/leaflet/dist/images/marker-shadow.png", iconSize: [25, 41], iconAnchor: [12, 41]
+          })).bindPopup(`You are here. Risk: ${risk}`);
+        } else {
+          userMarker = L.marker([lat, lng], {
+            icon: L.icon({
+              iconUrl: `https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-${color}.png`,
+              shadowUrl: "https://unpkg.com/leaflet/dist/images/marker-shadow.png", iconSize: [25, 41], iconAnchor: [12, 41]
+            })
+          }).addTo(map).bindPopup(`You are here. Risk: ${risk}`);
+        }
+        map.setView([lat, lng], 13);
+      },
+      () => { showToast("❌ Unable to detect live location", "error"); },
+      { enableHighAccuracy: true }
+    );
+
+    // Share Live Location
+    document.getElementById("shareLocationBtn").addEventListener("click", () => {
+      if (userMarker) {
+        const { lat, lng } = userMarker.getLatLng();
+        L.marker([lat, lng], {
+          icon: L.icon({
+            iconUrl: "https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-blue.png",
+            shadowUrl: "https://unpkg.com/leaflet/dist/images/marker-shadow.png", iconSize: [25, 41], iconAnchor: [12, 41]
+          })
+        }).addTo(map).bindPopup("📍 Shared Live Location");
+        showToast("✅ Your live location has been shared!", "success");
+      } else showToast("⚠️ Live location not available yet", "warning");
+    });
+
+    // SOS with optional beep
+    let beepEnabled = false;
+    document.getElementById("beepToggle").addEventListener("click", () => {
+      beepEnabled = !beepEnabled;
+      document.getElementById("beepToggle").textContent = beepEnabled ? "🔊 Beep: On" : "🔊 Beep: Off";
+      showToast(beepEnabled ? "🔊 SOS Beep Enabled" : "🔇 SOS Beep Disabled", "info");
+    });
+    document.getElementById("sosBtn").addEventListener("click", () => {
+      if (userMarker) {
+        const { lat, lng } = userMarker.getLatLng();
+        L.marker([lat, lng], {
+          icon: L.icon({
+            iconUrl: "https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-red.png",
+            shadowUrl: "https://unpkg.com/leaflet/dist/images/marker-shadow.png", iconSize: [25, 41], iconAnchor: [12, 41]
+          })
+        }).addTo(map).bindPopup("🚨 SOS! Emergency Help Needed Here!");
+        showToast("🚨 SOS Alert Sent!", "error");
+        if (beepEnabled) document.getElementById("beepSound").play();
+      } else showToast("⚠️ Cannot send SOS without location", "warning");
+    });
+
+    // Safe Zone Finder
+    const safeZones = [
+      { lat: 28.6139, lng: 77.2090, name: "Delhi Relief Camp" },
+      { lat: 19.0760, lng: 72.8777, name: "Mumbai Safe Shelter" },
+      { lat: 13.0827, lng: 80.2707, name: "Chennai Disaster Center" },
+      { lat: 22.5726, lng: 88.3639, name: "Kolkata Relief Point" }
+    ];
+    document.getElementById("safeZoneBtn").addEventListener("click", () => {
+      if (!userMarker) { showToast("⚠️ Live location not available yet", "warning"); return; }
+      const { lat, lng } = userMarker.getLatLng();
+      let nearest = null, minDist = Infinity;
+      safeZones.forEach(zone => {
+        const dist = Math.sqrt(Math.pow(lat - zone.lat, 2) + Math.pow(lng - zone.lng, 2));
+        if (dist < minDist) { minDist = dist; nearest = zone; }
+      });
+      if (nearest) {
+        L.marker([nearest.lat, nearest.lng], {
+          icon: L.icon({
+            iconUrl: "https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-blue.png",
+            shadowUrl: "https://unpkg.com/leaflet/dist/images/marker-shadow.png", iconSize: [25, 41], iconAnchor: [12, 41]
+          })
+        }).addTo(map).bindPopup(`🏥 ${nearest.name}`).openPopup();
+        showToast(`✅ Nearest Safe Zone: ${nearest.name}`, "success");
+        const gmapUrl = `https://www.google.com/maps/dir/?api=1&origin=${lat},${lng}&destination=${nearest.lat},${nearest.lng}`;
+        window.open(gmapUrl, "_blank");
+      }
+    });
+
+    // Manual Alert Submission
+    let selectedLatLng = null;
+    function submitAlert() {
+      const title = document.getElementById("alertTitle").value.trim();
+      const severity = document.getElementById("alertSeverity").value;
+      if (!title) { showToast("⚠️ Please enter an alert title", "warning"); return; }
+      const coords = selectedLatLng || map.getCenter();
+      const color = severity === "High" ? "red" : severity === "Medium" ? "orange" : "green";
+      L.marker([coords.lat, coords.lng], {
+        icon: L.icon({
+          iconUrl: `https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-${color}.png`,
+          shadowUrl: "https://unpkg.com/leaflet/dist/images/marker-shadow.png", iconSize: [25, 41], iconAnchor: [12, 41]
+        })
+      }).addTo(map).bindPopup(`${title} - Severity: ${severity}`);
+      showToast(`✅ Alert Added: ${title}`, "success");
+      document.getElementById("alertTitle").value = "";
+    }
+    map.on("click", e => { selectedLatLng = e.latlng; showToast("📍 Location selected for alert", "info"); });
+
+    // Dynamic News Feed
+    const newsList = document.getElementById("newsList");
+    const newsItems = [
+      "Breaking: Flood warnings issued in coastal areas.",
+      "Earthquake tremors felt in northern region.",
+      "Wildfire spreads rapidly due to high winds.",
+      "Cyclone alert for eastern coast – stay safe.",
+      "Relief camps set up in affected districts.",
+      "Volunteers needed for emergency blood donation."
+    ];
+    let newsIndex = 0, newsInterval, isPaused = false;
+    function startNewsFeed() {
+      newsInterval = setInterval(() => {
+        if (!isPaused) {
+          newsIndex = (newsIndex + 1) % newsItems.length;
+          const li = document.createElement("li");
+          li.textContent = newsItems[newsIndex];
+          newsList.appendChild(li);
+          if (newsList.children.length > 6) newsList.removeChild(newsList.children[0]);
+        }
+      }, 4000);
+    }
+    startNewsFeed();
+    document.getElementById("toggleNews").addEventListener("click", () => {
+      isPaused = !isPaused;
+      document.getElementById("toggleNews").textContent = isPaused ? "▶ Resume" : "⏸ Pause";
+    });
+  </script>
+</body>
+</html>
